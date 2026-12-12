@@ -59,6 +59,7 @@ public class EmojiService extends AccessibilityService {
     private int curWin = -1;
     private int dropped;
     private volatile int gen;
+    private volatile boolean overlayEmpty = true;
     private long lastScan;
     private int nodeCount;
     private int emojiNodes;
@@ -92,9 +93,9 @@ public class EmojiService extends AccessibilityService {
             final ArrayList<Item> one = new ArrayList<>();
             one.add(it);
             s.gen++;
-            s.overlay.setItems(one);
+            s.setOv(one);
             s.main.postDelayed(() -> {
-                if (s.overlay != null) s.overlay.setItems(null);
+                if (s.overlay != null) s.setOv(null);
                 s.schedule(50, true);
             }, 3000);
         });
@@ -179,7 +180,14 @@ public class EmojiService extends AccessibilityService {
 
     private void clearNow() {
         gen++;
-        if (overlay != null) overlay.setItems(null);
+        setOv(null);
+    }
+
+    /** Só na thread principal. */
+    private void setOv(List<Item> list) {
+        if (overlay == null) return;
+        overlay.setItems(list);
+        overlayEmpty = list == null || list.isEmpty();
     }
 
     /** extend=true reinicia a contagem; false só agenda se não houver uma mais cedo. */
@@ -229,6 +237,7 @@ public class EmojiService extends AccessibilityService {
         screenH = dm.heightPixels;
 
         final boolean cover = Prefs.cover(this);
+        final boolean emptyAtStart = overlayEmpty;
         List<AccessibilityWindowInfo> wins = getWindows();
         int winCount = wins == null ? 0 : wins.size();
 
@@ -293,7 +302,7 @@ public class EmojiService extends AccessibilityService {
             lastStats = base;
             lastStatsAt = System.currentTimeMillis();
             main.post(() -> {
-                if (myGen == gen && overlay != null) overlay.setItems(null);
+                if (myGen == gen && overlay != null) setOv(null);
             });
             return;
         }
@@ -306,6 +315,8 @@ public class EmojiService extends AccessibilityService {
                 shot = awaitShot(windowShot ? startWindowShot(primaryId) : startShot());
             }
         }
+        // captura "limpa" = sem a nossa camada por cima (janela isolada, ou camada vazia no momento)
+        final boolean verify = shot != null && (windowShot || emptyAtStart);
         float sx = 1f;
         float sy = 1f;
         if (shot != null && windowShot && pb.width() > 0 && pb.height() > 0) {
@@ -332,7 +343,7 @@ public class EmojiService extends AccessibilityService {
                 }
             }
             // captura limpa (sem a nossa camada): se não há emoji de verdade ali, ele está escondido/fora da tela
-            if (sr != null && windowShot && !glyphVisible(shot, sr)) {
+            if (sr != null && verify && !glyphVisible(shot, sr)) {
                 dropped++;
                 continue;
             }
@@ -346,8 +357,9 @@ public class EmojiService extends AccessibilityService {
                 int top = 0;
                 int bot = 0;
                 if (sr != null) {
-                    top = modeColor(shot, sr, Math.round(sr.top) + 1);
-                    bot = modeColor(shot, sr, Math.round(sr.bottom) - 2);
+                    int[] oc = outsideColors(shot, sr);
+                    top = oc[0];
+                    bot = oc[1];
                 } else if (Build.VERSION.SDK_INT < 30) {
                     top = bot = night ? 0xFF121212 : 0xFFFFFFFF;
                 }
@@ -362,13 +374,14 @@ public class EmojiService extends AccessibilityService {
             items.add(it);
         }
         lastStats = base + " · escondidos/fora da tela: " + dropped
+                + " · conferência de pixels: " + (verify ? "sim" : "não")
                 + " · captura: " + (shot != null ? (windowShot ? "da janela (ok)" : "da tela (ok)")
                 : (cover || windowShot ? "falhou/indisponível" : "desligada"));
         lastStatsAt = System.currentTimeMillis();
         if (shot != null) shot.recycle();
 
         main.post(() -> {
-            if (myGen == gen && overlay != null) overlay.setItems(items);
+            if (myGen == gen && overlay != null) setOv(items);
         });
 
         // reconferência: pega animações laterais, que não geram evento; espaça quando nada muda
@@ -521,6 +534,48 @@ public class EmojiService extends AccessibilityService {
         return sh.bmp;
     }
 
+    private static int px(Bitmap s, float x, float y) {
+        int xi = Math.max(0, Math.min(s.getWidth() - 1, Math.round(x)));
+        int yi = Math.max(0, Math.min(s.getHeight() - 1, Math.round(y)));
+        return s.getPixel(xi, yi);
+    }
+
+    private static int majority(int[] c, int n) {
+        int best = 0;
+        int bi = 0;
+        for (int i = 0; i < n; i++) {
+            int cnt = 0;
+            for (int j = 0; j < n; j++) if (close(c[i], c[j])) cnt++;
+            if (cnt > best) {
+                best = cnt;
+                bi = i;
+            }
+        }
+        return c[bi] | 0xFF000000;
+    }
+
+    /** Cor de fundo acima e abaixo do emoji, lida FORA do retângulo (dentro dele há o próprio emoji). */
+    private static int[] outsideColors(Bitmap s, RectF r) {
+        float ox = Math.max(2f, r.width() * 0.10f) + 3f;
+        float oy = Math.max(1f, r.height() * 0.06f) + 3f;
+        int[] top = new int[7];
+        int[] bot = new int[7];
+        int nt = 0;
+        int nb = 0;
+        for (int i = 0; i < 5; i++) {
+            float x = r.left + r.width() * (i / 4f);
+            top[nt++] = px(s, x, r.top - oy);
+            bot[nb++] = px(s, x, r.bottom + oy);
+        }
+        float yu = r.top + r.height() * 0.25f;
+        float yd = r.top + r.height() * 0.75f;
+        top[nt++] = px(s, r.left - ox, yu);
+        top[nt++] = px(s, r.right + ox, yu);
+        bot[nb++] = px(s, r.left - ox, yd);
+        bot[nb++] = px(s, r.right + ox, yd);
+        return new int[]{majority(top, nt), majority(bot, nb)};
+    }
+
     private static boolean far(int a, int b) {
         return Math.abs(Color.red(a) - Color.red(b)) + Math.abs(Color.green(a) - Color.green(b))
                 + Math.abs(Color.blue(a) - Color.blue(b)) > 80;
@@ -531,8 +586,9 @@ public class EmojiService extends AccessibilityService {
         int w = s.getWidth();
         int h = s.getHeight();
         if (r.right <= 1 || r.bottom <= 1 || r.left >= w - 1 || r.top >= h - 1) return false;
-        int bgT = modeColor(s, r, Math.round(r.top) + 1);
-        int bgB = modeColor(s, r, Math.round(r.bottom) - 2);
+        int[] oc = outsideColors(s, r);
+        int bgT = oc[0];
+        int bgB = oc[1];
         int diff = 0;
         int total = 0;
         for (int gy = 0; gy < 6; gy++) {
