@@ -41,6 +41,8 @@ public class EmojiService extends AccessibilityService {
     private static final long MIN_GAP_MS = 400;
 
     static volatile EmojiService running;
+    static volatile String lastStats = "";
+    static volatile long lastStatsAt;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private HandlerThread thread;
@@ -52,6 +54,8 @@ public class EmojiService extends AccessibilityService {
     private volatile int gen;
     private long lastScan;
     private int nodeCount;
+    private int emojiNodes;
+    private int noLoc;
     private int screenW;
     private int screenH;
 
@@ -62,6 +66,32 @@ public class EmojiService extends AccessibilityService {
             if (!Prefs.emojiOn(s)) s.clearNow();
             s.schedule(50, true);
         });
+    }
+
+    /** Desenha um emoji grande no meio da tela por 3 s para provar que a camada funciona. */
+    static boolean test(Context c) {
+        final EmojiService s = running;
+        if (s == null || s.overlay == null) return false;
+        s.main.post(() -> {
+            Bitmap b = s.index.bitmap("1f600");
+            if (b == null || s.overlay == null) return;
+            DisplayMetrics dm = s.getResources().getDisplayMetrics();
+            float side = dm.widthPixels * 0.4f;
+            Item it = new Item();
+            it.bmp = b;
+            float cx = dm.widthPixels / 2f;
+            float cy = dm.heightPixels / 2f;
+            it.dst = new RectF(cx - side / 2, cy - side / 2, cx + side / 2, cy + side / 2);
+            final ArrayList<Item> one = new ArrayList<>();
+            one.add(it);
+            s.gen++;
+            s.overlay.setItems(one);
+            s.main.postDelayed(() -> {
+                if (s.overlay != null) s.overlay.setItems(null);
+                s.schedule(50, true);
+            }, 3000);
+        });
+        return true;
     }
 
     @Override
@@ -193,8 +223,11 @@ public class EmojiService extends AccessibilityService {
 
         ArrayList<Raw> raws = new ArrayList<>();
         nodeCount = 0;
+        emojiNodes = 0;
+        noLoc = 0;
         List<AccessibilityWindowInfo> wins = getWindows();
         boolean any = false;
+        int winCount = wins == null ? 0 : wins.size();
         if (wins != null) {
             for (AccessibilityWindowInfo w : wins) {
                 if (w.getType() == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue;
@@ -210,7 +243,12 @@ public class EmojiService extends AccessibilityService {
         }
 
         if (myGen != gen) return;
+        final String base = "janelas: " + winCount + " · textos lidos: " + nodeCount
+                + " · textos com emoji: " + emojiNodes + " · emojis posicionados: " + raws.size()
+                + " · sem posição (o app não informa): " + noLoc;
         if (raws.isEmpty()) {
+            lastStats = base;
+            lastStatsAt = System.currentTimeMillis();
             main.post(() -> {
                 if (myGen == gen && overlay != null) overlay.setItems(null);
             });
@@ -253,6 +291,8 @@ public class EmojiService extends AccessibilityService {
             }
             items.add(it);
         }
+        lastStats = base + " · captura de tela: " + (shot != null ? "ok" : (cover ? "falhou/indisponível" : "desligada"));
+        lastStatsAt = System.currentTimeMillis();
         if (shot != null) shot.recycle();
 
         main.post(() -> {
@@ -268,7 +308,10 @@ public class EmojiService extends AccessibilityService {
         boolean mine = pkg != null && pkg.toString().equals(getPackageName());
         if (!mine && t != null && t.length() > 0 && t.length() < 5000 && !n.isPassword()) {
             List<EmojiIndex.Match> ms = index.find(t);
-            if (ms != null) locate(n, t, ms, out);
+            if (ms != null) {
+                emojiNodes++;
+                locate(n, t, ms, out);
+            }
         }
         int c = n.getChildCount();
         for (int i = 0; i < c; i++) {
@@ -289,9 +332,15 @@ public class EmojiService extends AccessibilityService {
         Bundle args = new Bundle();
         args.putInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_START_INDEX, minS);
         args.putInt(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_ARG_LENGTH, len);
-        if (!n.refreshWithExtraData(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY, args)) return;
+        if (!n.refreshWithExtraData(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY, args)) {
+            noLoc++;
+            return;
+        }
         Parcelable[] arr = n.getExtras().getParcelableArray(AccessibilityNodeInfo.EXTRA_DATA_TEXT_CHARACTER_LOCATION_KEY);
-        if (arr == null) return;
+        if (arr == null) {
+            noLoc++;
+            return;
+        }
         for (EmojiIndex.Match m : ms) {
             RectF u = null;
             for (int k = m.start; k < m.end; k++) {
@@ -317,7 +366,7 @@ public class EmojiService extends AccessibilityService {
 
     // ---------------------------------------------------------------- captura (Android 11+)
 
-    @androidx.annotation.RequiresApi(30)
+    @android.annotation.TargetApi(30)
     private Bitmap screenshot() {
         final Bitmap[] res = new Bitmap[1];
         final CountDownLatch latch = new CountDownLatch(1);

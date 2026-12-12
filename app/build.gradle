@@ -18,6 +18,3 @@ android {
     androidResources { noCompress 'webp', 'ttf' }
 }
 
-dependencies {
-    implementation 'androidx.core:core:1.13.1'
-}

@@ -1,11 +1,9 @@
 package com.istyle.app;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -29,13 +27,6 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.core.content.FileProvider;
-
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity {
@@ -44,21 +35,14 @@ public class MainActivity extends Activity {
     private static final int ACCENT = 0xFF8B5CF6;
     private static final int MUTED = 0xFFB8AEDB;
 
-    private Typeface tf;
-    private Typeface tfBold;
     private LinearLayout root;
     private TextView status;
+    private TextView diag;
     private TextView previewOut;
-    private TextView fontPreview;
-    private LinearLayout fontRows;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        String slug = Prefs.font(this);
-        tf = slug.isEmpty() ? Typeface.DEFAULT : Fonts.regular(this, slug);
-        tfBold = slug.isEmpty() ? Typeface.DEFAULT_BOLD : Fonts.bold(this, slug);
-
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(BG);
         sv.setFillViewport(true);
@@ -76,36 +60,39 @@ public class MainActivity extends Activity {
         updateStatus();
     }
 
-    // ------------------------------------------------------------------ UI
-
     private void build() {
         root.addView(text("iStyle", 34, true, Color.WHITE));
-        root.addView(text("Emojis estilo iPhone em qualquer app + fontes bonitas", 14, false, MUTED));
+        root.addView(text("Emojis estilo iPhone em qualquer lugar do celular", 14, false, MUTED));
 
-        // ---- Emojis
         LinearLayout c1 = card();
         c1.addView(text("😀 Emojis iPhone", 20, true, Color.WHITE));
         status = text("", 14, false, MUTED);
         status.setPadding(0, dp(6), 0, dp(4));
         c1.addView(status);
-        c1.addView(btn("1) Ativar nas configurações de Acessibilidade", v ->
+        c1.addView(btn("1) Ativar em Acessibilidade", v ->
                 startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
         if (Build.VERSION.SDK_INT >= 33) {
-            c1.addView(btn("Se estiver bloqueado: liberar configurações restritas", v -> {
-                Toast.makeText(this, "Toque nos 3 pontinhos (⋮) no canto e escolha \"Permitir configurações restritas\"", Toast.LENGTH_LONG).show();
-                Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()));
-                startActivity(i);
+            c1.addView(btn("Opção bloqueada? Liberar configurações restritas", v -> {
+                Toast.makeText(this, "Na tela que abrir: toque nos 3 pontinhos (⋮) e em \"Permitir configurações restritas\"", Toast.LENGTH_LONG).show();
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
             }));
         }
+        c1.addView(btn("2) Testar: mostrar emoji grande na tela", v -> {
+            if (!EmojiService.test(this)) {
+                Toast.makeText(this, "O serviço ainda não está ativo.", Toast.LENGTH_LONG).show();
+            } else {
+                Toast.makeText(this, "Saia do app: o emoji aparece por 3 segundos.", Toast.LENGTH_LONG).show();
+                moveTaskToBack(true);
+            }
+        }));
         c1.addView(sw("Trocar emojis por emojis iPhone", Prefs.emojiOn(this), (v, on) -> {
             Prefs.sp(this).edit().putBoolean("emoji_on", on).apply();
             EmojiService.poke();
         }));
-        Switch cover = sw("Esconder o emoji original (usa captura de tela, Android 11+)", Prefs.cover(this), (v, on) -> {
+        c1.addView(sw("Esconder o emoji original (usa captura de tela, Android 11+)", Prefs.cover(this), (v, on) -> {
             Prefs.sp(this).edit().putBoolean("cover", on).apply();
             EmojiService.poke();
-        });
-        c1.addView(cover);
+        }));
 
         final TextView sizeLbl = text("Tamanho do emoji: " + Prefs.scale(this) + "%", 14, false, MUTED);
         sizeLbl.setPadding(0, dp(10), 0, 0);
@@ -131,16 +118,24 @@ public class MainActivity extends Activity {
         });
         c1.addView(sb);
 
-        c1.addView(text("Teste (digite emojis aqui):", 13, false, MUTED));
+        LinearLayout c2 = card();
+        c2.addView(text("🔎 Diagnóstico", 18, true, Color.WHITE));
+        c2.addView(text("Abra outro app com emojis (ex.: WhatsApp), volte aqui e toque em atualizar. Se algo não trocar, me mande este texto.", 12, false, MUTED));
+        diag = text("", 13, false, Color.WHITE);
+        diag.setPadding(0, dp(8), 0, 0);
+        c2.addView(diag);
+        c2.addView(btn("Atualizar diagnóstico", v -> updateStatus()));
+
+        LinearLayout c3 = card();
+        c3.addView(text("Teste de digitação", 16, true, Color.WHITE));
         EditText in = new EditText(this);
         in.setText("Oi 😀😂🥰 👍🏽 👨‍👩‍👧‍👦 🇧🇷 ❤️🔥✨ 🎮🍕");
         in.setTextColor(Color.WHITE);
-        in.setTypeface(tf);
         in.setTextSize(16);
-        c1.addView(in);
+        c3.addView(in);
         previewOut = text("", 26, false, Color.WHITE);
         previewOut.setPadding(0, dp(6), 0, 0);
-        c1.addView(previewOut);
+        c3.addView(previewOut);
         in.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int a, int b2, int c) {
@@ -156,64 +151,8 @@ public class MainActivity extends Activity {
             }
         });
         renderPreview(in.getText());
-        c1.addView(text("Nesse teste os emojis são desenhados pelo próprio app. Nos outros apps, quem desenha é o serviço de acessibilidade depois que você ativar.", 12, false, MUTED));
-
-        // ---- Fontes
-        LinearLayout c2 = card();
-        c2.addView(text("🔤 Fontes", 20, true, Color.WHITE));
-        fontPreview = text("", 22, false, Color.WHITE);
-        fontPreview.setPadding(0, dp(8), 0, dp(8));
-        c2.addView(fontPreview);
-        fontRows = new LinearLayout(this);
-        fontRows.setOrientation(LinearLayout.VERTICAL);
-        c2.addView(fontRows);
-        refreshFonts();
-        c2.addView(btn("Aplicar no sistema inteiro (precisa de root)", v -> confirmApply()));
-        c2.addView(btn("Remover fonte do sistema (root)", v -> runRoot(false)));
-        c2.addView(btn("Exportar arquivos .ttf da fonte escolhida", v -> exportFont()));
-        c2.addView(text("Sem root, o Android não deixa nenhum app trocar a fonte do sistema. A fonte escolhida vale para este app; para o resto do celular use o root (módulo Magisk/KernelSU criado pelo botão acima) ou exporte o .ttf e importe no app de temas/fontes do seu aparelho, se ele tiver essa opção.", 12, false, MUTED));
+        c3.addView(text("Aqui o próprio app desenha os emojis. Nos outros apps (tela inicial, campos de texto, conversas) quem desenha é o serviço de Acessibilidade.\n\nObs.: o painel de emojis do teclado continua com os desenhos originais; o emoji só vira iPhone depois de aparecer como texto na tela.", 12, false, MUTED));
     }
-
-    private void refreshFonts() {
-        fontRows.removeAllViews();
-        String cur = Prefs.font(this);
-        fontRows.addView(fontRow("", "Padrão do sistema", cur.isEmpty()));
-        for (Fonts.Fam f : Fonts.list(this)) fontRows.addView(fontRow(f.slug, f.name, f.slug.equals(cur)));
-        String name = "Padrão do sistema";
-        for (Fonts.Fam f : Fonts.list(this)) if (f.slug.equals(cur)) name = f.name;
-        fontPreview.setTypeface(cur.isEmpty() ? Typeface.DEFAULT : Fonts.regular(this, cur));
-        fontPreview.setText(name + "\nAa Bb Cc 0123456789\nO rato roeu a roupa do rei de Roma ✨");
-    }
-
-    private View fontRow(final String slug, String name, boolean selected) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(dp(12), dp(8), dp(12), dp(8));
-        GradientDrawable g = new GradientDrawable();
-        g.setCornerRadius(dp(12));
-        g.setColor(selected ? 0xFF2D2352 : 0x00000000);
-        g.setStroke(dp(selected ? 2 : 1), selected ? ACCENT : 0xFF3A2F66);
-        row.setBackground(g);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(6);
-        row.setLayoutParams(lp);
-        TextView n = text(name + (selected ? "  ✓" : ""), 12, false, MUTED);
-        row.addView(n);
-        TextView s = new TextView(this);
-        s.setText("Aa Bonito 123 — Olá, mundo!");
-        s.setTextSize(20);
-        s.setTextColor(Color.WHITE);
-        s.setTypeface(slug.isEmpty() ? Typeface.DEFAULT : Fonts.regular(this, slug));
-        row.addView(s);
-        row.setOnClickListener(v -> {
-            Prefs.sp(this).edit().putString("font", slug).apply();
-            refreshFonts();
-            Toast.makeText(this, "Fonte escolhida. O app usa ela na próxima abertura.", Toast.LENGTH_SHORT).show();
-        });
-        return row;
-    }
-
-    // ------------------------------------------------------------------ ações
 
     private void renderPreview(CharSequence in) {
         EmojiIndex ix = EmojiIndex.get(this);
@@ -233,70 +172,24 @@ public class MainActivity extends Activity {
     }
 
     private void updateStatus() {
-        boolean on = EmojiService.running != null;
-        if (!on) {
-            String s = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-            on = s != null && s.contains(getPackageName() + "/");
-        }
-        status.setText(on ? "✅ Serviço ativo — os emojis da tela estão sendo trocados."
-                : "⚠️ Serviço desligado. Toque em ativar, escolha \"iStyle\" e ligue.");
-    }
+        boolean running = EmojiService.running != null;
+        boolean listed = false;
+        String s = Settings.Secure.getString(getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        if (s != null) listed = s.contains(getPackageName() + "/");
+        if (running) status.setText("✅ Serviço ativo — os emojis da tela estão sendo trocados.");
+        else if (listed) status.setText("⚠️ Ligado nas configurações, mas o Android ainda não iniciou o serviço. Desligue e ligue de novo, ou reinicie o celular.");
+        else status.setText("⚠️ Serviço desligado. Toque em ativar, escolha \"iStyle\" e ligue.");
 
-    private void confirmApply() {
-        final String slug = Prefs.font(this);
-        if (slug.isEmpty()) {
-            Toast.makeText(this, "Escolha uma fonte primeiro.", Toast.LENGTH_SHORT).show();
-            return;
+        String d = "Serviço rodando: " + (running ? "sim" : "não");
+        if (EmojiService.lastStatsAt == 0) {
+            d += "\nNenhuma varredura ainda.";
+        } else {
+            long age = (System.currentTimeMillis() - EmojiService.lastStatsAt) / 1000;
+            d += "\nÚltima varredura há " + age + " s:\n" + EmojiService.lastStats.replace(" · ", "\n");
         }
-        new AlertDialog.Builder(this)
-                .setTitle("Trocar fonte do sistema")
-                .setMessage("Vai criar um módulo Magisk/KernelSU que substitui as fontes do sistema (precisa de root). Dá para remover depois pelo botão \"Remover\". Continuar?")
-                .setPositiveButton("Aplicar", (d, w) -> runRoot(true))
-                .setNegativeButton("Cancelar", null)
-                .show();
+        d += "\nAndroid " + Build.VERSION.SDK_INT;
+        diag.setText(d);
     }
-
-    private void runRoot(final boolean apply) {
-        final String slug = Prefs.font(this);
-        Toast.makeText(this, "Executando… aceite o pedido de root se aparecer.", Toast.LENGTH_SHORT).show();
-        new Thread(() -> {
-            final String res = apply ? RootFonts.apply(this, slug) : RootFonts.remove();
-            runOnUiThread(() -> new AlertDialog.Builder(this).setMessage(res).setPositiveButton("OK", null).show());
-        }).start();
-    }
-
-    private void exportFont() {
-        String slug = Prefs.font(this);
-        if (slug.isEmpty()) {
-            Toast.makeText(this, "Escolha uma fonte primeiro.", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        try {
-            File dir = new File(getCacheDir(), "fonts");
-            dir.mkdirs();
-            ArrayList<Uri> uris = new ArrayList<>();
-            String[] kinds = Fonts.hasBold(this, slug) ? new String[]{"regular", "bold"} : new String[]{"regular"};
-            for (String k : kinds) {
-                File out = new File(dir, slug + "_" + k + ".ttf");
-                try (InputStream in = getAssets().open("fonts/" + slug + "_" + k + ".ttf");
-                     OutputStream os = new FileOutputStream(out)) {
-                    byte[] buf = new byte[16384];
-                    int r;
-                    while ((r = in.read(buf)) > 0) os.write(buf, 0, r);
-                }
-                uris.add(FileProvider.getUriForFile(this, getPackageName() + ".files", out));
-            }
-            Intent it = new Intent(Intent.ACTION_SEND_MULTIPLE);
-            it.setType("*/*");
-            it.putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris);
-            it.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(it, "Exportar fonte"));
-        } catch (Exception e) {
-            Toast.makeText(this, "Falha ao exportar: " + e.getMessage(), Toast.LENGTH_LONG).show();
-        }
-    }
-
-    // ------------------------------------------------------------------ helpers de UI
 
     private int dp(int v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
@@ -307,7 +200,7 @@ public class MainActivity extends Activity {
         t.setText(s);
         t.setTextSize(sp);
         t.setTextColor(color);
-        t.setTypeface(bold ? tfBold : tf);
+        if (bold) t.setTypeface(t.getTypeface(), android.graphics.Typeface.BOLD);
         return t;
     }
 
@@ -331,7 +224,6 @@ public class MainActivity extends Activity {
         b.setText(label);
         b.setTextColor(Color.WHITE);
         b.setTextSize(14);
-        b.setTypeface(tfBold);
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
                 new int[]{ACCENT, 0xFFEC4899});
         g.setCornerRadius(dp(14));
@@ -347,7 +239,6 @@ public class MainActivity extends Activity {
         Switch s = new Switch(this);
         s.setText(label);
         s.setTextColor(Color.WHITE);
-        s.setTypeface(tf);
         s.setTextSize(14);
         s.setChecked(on);
         s.setOnCheckedChangeListener(l);

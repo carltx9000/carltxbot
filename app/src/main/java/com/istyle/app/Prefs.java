@@ -16,7 +16,4 @@ final class Prefs {
 
     /** Tamanho do emoji em porcentagem (80..130). */
     static int scale(Context c) { return sp(c).getInt("scale", 100); }
-
-    /** Slug da fonte escolhida ("" = padrão do sistema). */
-    static String font(Context c) { return sp(c).getString("font", ""); }
 }
