@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">iStyle</string>
+    <string name="service_desc">Troca os emojis que aparecem na tela por emojis estilo iPhone. Lê o texto visível apenas no aparelho e não envia nada para a internet.</string>
+</resources>

@@ -1,29 +1,21 @@
-# Two Games
+# iStyle — emojis iPhone + fontes
 
-Escolha dois apps já instalados e rode os dois dentro do Two Games. Um botão no topo troca entre eles sem fechar o outro.
+## Como gerar o APK
+**Sem computador (pelo celular):** crie um repositório no GitHub, envie o conteúdo desta pasta, abra a aba *Actions* → *Build APK* → *Run workflow*. Ao terminar, baixe `iStyle-apk` (contém `app-debug.apk`).
 
-## Como compilar o APK
-
-**Opção 1 – GitHub (sem instalar nada):** crie um repositório, envie estes arquivos, abra a aba *Actions* → *Build APK* → *Run workflow*. Ao terminar, baixe o artefato `TwoGames-apk` (contém `app-debug.apk`).
-
-**Opção 2 – Android Studio:** abra a pasta, aguarde o sync e use *Build → Build APK(s)*.
+**Android Studio:** abra a pasta, aguarde o Sync e use *Build > Build APK(s)*.
 
 ## Como usar
+1. Instale o APK e abra o iStyle.
+2. Toque em "Ativar nas configurações de Acessibilidade" e ligue o **iStyle**.
+   Android 13+: se a opção estiver cinza, vá em Informações do app → ⋮ → *Permitir configurações restritas*.
+3. Pronto: emojis na tela passam a ser desenhados no estilo iPhone (3.800+ emojis, com tons de pele, bandeiras e famílias).
 
-1. Instale o **Shizuku** (Play Store ou GitHub) e inicie-o: Opções do desenvolvedor → Depuração sem fio → siga o passo a passo do próprio Shizuku. Precisa reiniciar o Shizuku após reiniciar o celular.
-2. Abra o Two Games, toque em *Permitir no Shizuku*.
-3. Selecione o primeiro e o segundo aplicativo e toque em **Executar**.
-4. Use **⇄ Trocar** no topo para alternar. **◀** (ou o botão voltar do sistema) manda "voltar" ao app que está aparecendo. **✕** fecha os dois.
+## Fontes
+42 famílias (Google Fonts, licença OFL). Sem root a fonte vale só para o app; com root o botão cria um módulo Magisk/KernelSU que troca a fonte do sistema (reinicie depois).
 
-## Por que precisa do Shizuku
-
-O Android não permite que um app mostre outro app dentro de si. O Two Games cria dois displays virtuais, abre cada app em um deles e desenha o resultado na tela. Abrir app em display virtual e enviar toques para ele exige permissão de shell, que o Shizuku fornece.
-
-## Limitações
-
-- Funciona do Android 10 em diante; o comportamento varia entre fabricantes e versões. Não foi testado em aparelho.
-- Alguns jogos recusam rodar em display virtual (proteção anti-trapaça, tela protegida, DRM) e ficam pretos ou fecham.
-- Os dois apps rodam ao mesmo tempo, então o consumo de bateria e de memória sobe.
-- Ao fechar o Two Games, os dois apps são encerrados (force-stop).
-- Durante o uso o app liga as opções "forçar redimensionamento" e "janelas não redimensionáveis" do desenvolvedor e restaura os valores anteriores ao sair.
-- O toque é um só por vez por app dependendo do aparelho; teclado e gestos do sistema dentro do app não são repassados.
+## Limites
+- O emoji aparece por cima do original; apps que não informam a posição do texto (jogos, alguns Compose/WebView, telas protegidas) não são trocados.
+- Ao rolar a tela, os emojis originais aparecem por uma fração de segundo até a varredura terminar.
+- "Esconder o emoji original" usa captura de tela (Android 11+) para copiar a cor do fundo.
+- As imagens de emoji vêm do pacote `emoji-datasource-apple` (arte da Apple). Uso pessoal; não publique em loja.

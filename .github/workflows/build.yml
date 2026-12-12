@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [two-games]
+    branches: [istyle]
   workflow_dispatch:
 
 permissions:
@@ -24,14 +24,14 @@ jobs:
         run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: TwoGames-apk
+          name: iStyle-apk
           path: app/build/outputs/apk/debug/app-debug.apk
       - name: Salvar APK na branch
         run: |
           mkdir -p apk
-          cp app/build/outputs/apk/debug/app-debug.apk apk/TwoGames.apk
+          cp app/build/outputs/apk/debug/app-debug.apk apk/iStyle.apk
           git config user.name "github-actions"
           git config user.email "actions@github.com"
-          git add -f apk/TwoGames.apk
+          git add -f apk/iStyle.apk
           git commit -m "APK compilado" || true
           git push
