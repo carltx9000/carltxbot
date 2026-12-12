@@ -5,6 +5,6 @@
     android:accessibilityFlags="flagRetrieveInteractiveWindows|flagIncludeNotImportantViews"
     android:canRetrieveWindowContent="true"
     android:canTakeScreenshot="true"
-    android:notificationTimeout="100"
+    android:notificationTimeout="30"
     android:description="@string/service_desc"
     android:settingsActivity="com.istyle.app.MainActivity" />

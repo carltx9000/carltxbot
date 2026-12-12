@@ -38,7 +38,7 @@ import java.util.concurrent.TimeUnit;
 public class EmojiService extends AccessibilityService {
     private static final int MAX_NODES = 2500;
     private static final int MAX_ITEMS = 220;
-    private static final long MIN_GAP_MS = 400;
+    private static final long MIN_GAP_MS = 350;
 
     static volatile EmojiService running;
     static volatile String lastStats = "";
@@ -124,7 +124,7 @@ public class EmojiService extends AccessibilityService {
             wm.addView(overlay, lp);
         } catch (Exception ignored) {
         }
-        schedule(300, true);
+        schedule(200, true);
     }
 
     @Override
@@ -133,17 +133,17 @@ public class EmojiService extends AccessibilityService {
         switch (e.getEventType()) {
             case AccessibilityEvent.TYPE_VIEW_SCROLLED:
                 clearNow();
-                schedule(220, true);
+                schedule(90, true);
                 break;
             case AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED:
             case AccessibilityEvent.TYPE_WINDOWS_CHANGED:
                 clearNow();
-                schedule(300, true);
+                schedule(150, true);
                 break;
             case AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED:
                 CharSequence pkg = e.getPackageName();
                 if (pkg != null && pkg.toString().equals(getPackageName())) break;
-                schedule(250, false);
+                schedule(120, false);
                 break;
             default:
                 break;
@@ -221,6 +221,9 @@ public class EmojiService extends AccessibilityService {
         screenW = dm.widthPixels;
         screenH = dm.heightPixels;
 
+        final boolean cover = Prefs.cover(this);
+        Shot sh = (cover && Build.VERSION.SDK_INT >= 30) ? startShot() : null;
+
         ArrayList<Raw> raws = new ArrayList<>();
         nodeCount = 0;
         emojiNodes = 0;
@@ -256,8 +259,13 @@ public class EmojiService extends AccessibilityService {
         }
 
         Bitmap shot = null;
-        boolean cover = Prefs.cover(this);
-        if (cover && Build.VERSION.SDK_INT >= 30) shot = screenshot();
+        if (sh != null) {
+            shot = awaitShot(sh);
+            if (shot == null && myGen == gen) {
+                Thread.sleep(300);
+                shot = awaitShot(startShot());
+            }
+        }
         boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
 
@@ -283,8 +291,9 @@ public class EmojiService extends AccessibilityService {
                     bot = 0;
                 }
                 if (top != 0 || bot != 0) {
-                    float pad = Math.max(1f, rw.r.height() * 0.04f);
-                    it.patch = new RectF(rw.r.left - pad, rw.r.top - pad, rw.r.right + pad, rw.r.bottom + pad);
+                    float padX = Math.max(2f, rw.r.width() * 0.10f);
+                    float padY = Math.max(1f, rw.r.height() * 0.06f);
+                    it.patch = new RectF(rw.r.left - padX, rw.r.top - padY, rw.r.right + padX, rw.r.bottom + padY);
                     it.paint = new Paint();
                     it.paint.setShader(new LinearGradient(0, it.patch.top, 0, it.patch.bottom, top, bot, Shader.TileMode.CLAMP));
                 }
@@ -353,6 +362,8 @@ public class EmojiService extends AccessibilityService {
             }
             if (u == null || u.width() < 6 || u.height() < 6) continue;
             if (u.right < 0 || u.bottom < 0 || u.left > screenW || u.top > screenH) continue;
+            // o retângulo costuma vir mais estreito que o emoji de verdade: garante largura mínima
+            if (u.width() < u.height() * 0.9f) u.right = u.left + u.height() * 0.9f;
             if (u.width() > u.height() * 3f) continue; // medida suspeita
             Bitmap b = index.bitmap(m.file);
             if (b == null) continue;
@@ -366,35 +377,49 @@ public class EmojiService extends AccessibilityService {
 
     // ---------------------------------------------------------------- captura (Android 11+)
 
+    private final java.util.concurrent.Executor shotExec = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    private static final class Shot {
+        volatile Bitmap bmp;
+        final CountDownLatch done = new CountDownLatch(1);
+    }
+
     @android.annotation.TargetApi(30)
-    private Bitmap screenshot() {
-        final Bitmap[] res = new Bitmap[1];
-        final CountDownLatch latch = new CountDownLatch(1);
+    private Shot startShot() {
+        final Shot sh = new Shot();
         try {
-            takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
+            takeScreenshot(Display.DEFAULT_DISPLAY, shotExec, new TakeScreenshotCallback() {
                 @Override
                 public void onSuccess(ScreenshotResult r) {
                     try {
                         Bitmap hw = Bitmap.wrapHardwareBuffer(r.getHardwareBuffer(), r.getColorSpace());
                         if (hw != null) {
-                            res[0] = hw.copy(Bitmap.Config.ARGB_8888, false);
+                            sh.bmp = hw.copy(Bitmap.Config.ARGB_8888, false);
                             hw.recycle();
                         }
                         r.getHardwareBuffer().close();
                     } catch (Throwable ignored) {
                     }
-                    latch.countDown();
+                    sh.done.countDown();
                 }
 
                 @Override
                 public void onFailure(int errorCode) {
-                    latch.countDown();
+                    sh.done.countDown();
                 }
             });
-            latch.await(900, TimeUnit.MILLISECONDS);
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            sh.done.countDown();
         }
-        return res[0];
+        return sh;
+    }
+
+    private Bitmap awaitShot(Shot sh) {
+        try {
+            sh.done.await(700, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException ignored) {
+        }
+        return sh.bmp;
     }
 
     private static boolean close(int a, int b) {
