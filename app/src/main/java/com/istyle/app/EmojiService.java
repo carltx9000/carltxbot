@@ -9,6 +9,7 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.os.Build;
@@ -17,6 +18,7 @@ import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.Parcelable;
+import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.Gravity;
@@ -51,6 +53,11 @@ public class EmojiService extends AccessibilityService {
     private OverlayView overlay;
     private EmojiIndex index;
     private volatile boolean pending;
+    private volatile long pendingAt;
+    private int lastSig;
+    private int idle;
+    private int curWin = -1;
+    private int dropped;
     private volatile int gen;
     private long lastScan;
     private int nodeCount;
@@ -175,15 +182,14 @@ public class EmojiService extends AccessibilityService {
         if (overlay != null) overlay.setItems(null);
     }
 
-    /** extend=true reinicia a contagem (rolagem); false só agenda se ainda não houver uma. */
+    /** extend=true reinicia a contagem; false só agenda se não houver uma mais cedo. */
     private void schedule(long delay, boolean extend) {
         if (bg == null) return;
-        if (extend) {
+        long at = SystemClock.uptimeMillis() + delay;
+        if (extend || !pending || at < pendingAt) {
             bg.removeCallbacks(scan);
             pending = true;
-            bg.postDelayed(scan, delay);
-        } else if (!pending) {
-            pending = true;
+            pendingAt = at;
             bg.postDelayed(scan, delay);
         }
     }
@@ -204,6 +210,7 @@ public class EmojiService extends AccessibilityService {
     private static final class Raw {
         RectF r;
         Bitmap bmp;
+        int win;
     }
 
     private void scanNow() throws InterruptedException {
@@ -222,27 +229,60 @@ public class EmojiService extends AccessibilityService {
         screenH = dm.heightPixels;
 
         final boolean cover = Prefs.cover(this);
-        Shot sh = (cover && Build.VERSION.SDK_INT >= 30) ? startShot() : null;
+        List<AccessibilityWindowInfo> wins = getWindows();
+        int winCount = wins == null ? 0 : wins.size();
+
+        // janela principal = a do app que está aberto
+        AccessibilityWindowInfo primary = null;
+        if (wins != null) {
+            for (AccessibilityWindowInfo w : wins) {
+                if (w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION && (w.isActive() || w.isFocused())) {
+                    primary = w;
+                    break;
+                }
+            }
+            if (primary == null) {
+                for (AccessibilityWindowInfo w : wins) {
+                    if (w.getType() == AccessibilityWindowInfo.TYPE_APPLICATION) {
+                        primary = w;
+                        break;
+                    }
+                }
+            }
+        }
+        final int primaryId = primary != null ? primary.getId() : -1;
+        final Rect pb = new Rect();
+        boolean windowShot = false;
+        Shot sh = null;
+        if (Build.VERSION.SDK_INT >= 34 && primary != null) {
+            primary.getBoundsInScreen(pb);
+            sh = startWindowShot(primaryId);
+            windowShot = true;
+        } else if (cover && Build.VERSION.SDK_INT >= 30) {
+            sh = startShot();
+        }
 
         ArrayList<Raw> raws = new ArrayList<>();
         nodeCount = 0;
         emojiNodes = 0;
         noLoc = 0;
-        List<AccessibilityWindowInfo> wins = getWindows();
+        dropped = 0;
         boolean any = false;
-        int winCount = wins == null ? 0 : wins.size();
+        Rect full = new Rect(0, 0, screenW, screenH);
         if (wins != null) {
             for (AccessibilityWindowInfo w : wins) {
                 if (w.getType() == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue;
                 AccessibilityNodeInfo root = w.getRoot();
                 if (root == null) continue;
                 any = true;
-                walk(root, raws, 0);
+                curWin = w.getId();
+                walk(root, raws, 0, full);
             }
         }
         if (!any) {
             AccessibilityNodeInfo root = getRootInActiveWindow();
-            if (root != null) walk(root, raws, 0);
+            curWin = -1;
+            if (root != null) walk(root, raws, 0, full);
         }
 
         if (myGen != gen) return;
@@ -263,15 +303,39 @@ public class EmojiService extends AccessibilityService {
             shot = awaitShot(sh);
             if (shot == null && myGen == gen) {
                 Thread.sleep(300);
-                shot = awaitShot(startShot());
+                shot = awaitShot(windowShot ? startWindowShot(primaryId) : startShot());
             }
+        }
+        float sx = 1f;
+        float sy = 1f;
+        if (shot != null && windowShot && pb.width() > 0 && pb.height() > 0) {
+            sx = shot.getWidth() / (float) pb.width();
+            sy = shot.getHeight() / (float) pb.height();
         }
         boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
                 == Configuration.UI_MODE_NIGHT_YES;
 
+        int sig = raws.size();
+        for (Raw rw : raws) sig = sig * 31 + Math.round(rw.r.left / 3f) * 7 + Math.round(rw.r.top / 3f);
+
         float scale = Prefs.scale(this) / 100f;
         ArrayList<Item> items = new ArrayList<>(raws.size());
         for (Raw rw : raws) {
+            // retângulo do emoji dentro da captura (null = não dá para olhar os pixels)
+            RectF sr = null;
+            if (shot != null) {
+                if (!windowShot) {
+                    sr = rw.r;
+                } else if (rw.win == primaryId) {
+                    sr = new RectF((rw.r.left - pb.left) * sx, (rw.r.top - pb.top) * sy,
+                            (rw.r.right - pb.left) * sx, (rw.r.bottom - pb.top) * sy);
+                }
+            }
+            // captura limpa (sem a nossa camada): se não há emoji de verdade ali, ele está escondido/fora da tela
+            if (sr != null && windowShot && !glyphVisible(shot, sr)) {
+                dropped++;
+                continue;
+            }
             Item it = new Item();
             it.bmp = rw.bmp;
             float side = rw.r.width() * scale;
@@ -279,16 +343,13 @@ public class EmojiService extends AccessibilityService {
             float cy = rw.r.centerY() + side * 0.02f;
             it.dst = new RectF(cx - side / 2f, cy - side / 2f, cx + side / 2f, cy + side / 2f);
             if (cover) {
-                int top;
-                int bot;
-                if (shot != null) {
-                    top = modeColor(shot, rw.r, Math.round(rw.r.top) + 1);
-                    bot = modeColor(shot, rw.r, Math.round(rw.r.bottom) - 2);
+                int top = 0;
+                int bot = 0;
+                if (sr != null) {
+                    top = modeColor(shot, sr, Math.round(sr.top) + 1);
+                    bot = modeColor(shot, sr, Math.round(sr.bottom) - 2);
                 } else if (Build.VERSION.SDK_INT < 30) {
                     top = bot = night ? 0xFF121212 : 0xFFFFFFFF;
-                } else {
-                    top = 0;
-                    bot = 0;
                 }
                 if (top != 0 || bot != 0) {
                     float padX = Math.max(2f, rw.r.width() * 0.10f);
@@ -300,18 +361,33 @@ public class EmojiService extends AccessibilityService {
             }
             items.add(it);
         }
-        lastStats = base + " · captura de tela: " + (shot != null ? "ok" : (cover ? "falhou/indisponível" : "desligada"));
+        lastStats = base + " · escondidos/fora da tela: " + dropped
+                + " · captura: " + (shot != null ? (windowShot ? "da janela (ok)" : "da tela (ok)")
+                : (cover || windowShot ? "falhou/indisponível" : "desligada"));
         lastStatsAt = System.currentTimeMillis();
         if (shot != null) shot.recycle();
 
         main.post(() -> {
             if (myGen == gen && overlay != null) overlay.setItems(items);
         });
+
+        // reconferência: pega animações laterais, que não geram evento; espaça quando nada muda
+        idle = (sig == lastSig) ? Math.min(idle + 1, 4) : 0;
+        lastSig = sig;
+        long[] delays = {250, 500, 1000, 2000, 3000};
+        schedule(delays[idle], false);
     }
 
-    private void walk(AccessibilityNodeInfo n, List<Raw> out, int depth) {
+    private void walk(AccessibilityNodeInfo n, List<Raw> out, int depth, Rect clip) {
         if (n == null || depth > 70 || nodeCount++ > MAX_NODES || out.size() >= MAX_ITEMS) return;
         if (!n.isVisibleToUser()) return;
+        Rect cl = clip;
+        if (n.isScrollable()) {
+            Rect b = new Rect();
+            n.getBoundsInScreen(b);
+            cl = new Rect(clip);
+            if (!cl.intersect(b)) return;
+        }
         CharSequence t = n.getText();
         CharSequence pkg = n.getPackageName();
         boolean mine = pkg != null && pkg.toString().equals(getPackageName());
@@ -319,21 +395,21 @@ public class EmojiService extends AccessibilityService {
             List<EmojiIndex.Match> ms = index.find(t);
             if (ms != null) {
                 emojiNodes++;
-                locate(n, t, ms, out);
+                locate(n, t, ms, out, cl);
             }
         }
         int c = n.getChildCount();
         for (int i = 0; i < c; i++) {
             AccessibilityNodeInfo ch = n.getChild(i);
             if (ch != null) {
-                walk(ch, out, depth + 1);
+                walk(ch, out, depth + 1, cl);
                 ch.recycle();
             }
         }
     }
 
     @SuppressWarnings("deprecation")
-    private void locate(AccessibilityNodeInfo n, CharSequence text, List<EmojiIndex.Match> ms, List<Raw> out) {
+    private void locate(AccessibilityNodeInfo n, CharSequence text, List<EmojiIndex.Match> ms, List<Raw> out, Rect clip) {
         int minS = ms.get(0).start;
         int maxE = ms.get(ms.size() - 1).end;
         int len = maxE - minS;
@@ -365,9 +441,14 @@ public class EmojiService extends AccessibilityService {
             // o retângulo costuma vir mais estreito que o emoji de verdade: garante largura mínima
             if (u.width() < u.height() * 0.9f) u.right = u.left + u.height() * 0.9f;
             if (u.width() > u.height() * 3f) continue; // medida suspeita
+            // precisa estar (quase) todo dentro da área visível da lista que o contém
+            RectF in = new RectF(u);
+            if (!in.intersect(new RectF(clip))) continue;
+            if (in.width() * in.height() < 0.85f * u.width() * u.height()) continue;
             Bitmap b = index.bitmap(m.file);
             if (b == null) continue;
             Raw rw = new Raw();
+            rw.win = curWin;
             rw.r = u;
             rw.bmp = b;
             out.add(rw);
@@ -385,29 +466,47 @@ public class EmojiService extends AccessibilityService {
     }
 
     @android.annotation.TargetApi(30)
+    private TakeScreenshotCallback shotCallback(final Shot sh) {
+        return new TakeScreenshotCallback() {
+            @Override
+            public void onSuccess(ScreenshotResult r) {
+                try {
+                    Bitmap hw = Bitmap.wrapHardwareBuffer(r.getHardwareBuffer(), r.getColorSpace());
+                    if (hw != null) {
+                        sh.bmp = hw.copy(Bitmap.Config.ARGB_8888, false);
+                        hw.recycle();
+                    }
+                    r.getHardwareBuffer().close();
+                } catch (Throwable ignored) {
+                }
+                sh.done.countDown();
+            }
+
+            @Override
+            public void onFailure(int errorCode) {
+                sh.done.countDown();
+            }
+        };
+    }
+
+    /** Captura a tela inteira (inclui a nossa camada). */
+    @android.annotation.TargetApi(30)
     private Shot startShot() {
         final Shot sh = new Shot();
         try {
-            takeScreenshot(Display.DEFAULT_DISPLAY, shotExec, new TakeScreenshotCallback() {
-                @Override
-                public void onSuccess(ScreenshotResult r) {
-                    try {
-                        Bitmap hw = Bitmap.wrapHardwareBuffer(r.getHardwareBuffer(), r.getColorSpace());
-                        if (hw != null) {
-                            sh.bmp = hw.copy(Bitmap.Config.ARGB_8888, false);
-                            hw.recycle();
-                        }
-                        r.getHardwareBuffer().close();
-                    } catch (Throwable ignored) {
-                    }
-                    sh.done.countDown();
-                }
+            takeScreenshot(Display.DEFAULT_DISPLAY, shotExec, shotCallback(sh));
+        } catch (Throwable t) {
+            sh.done.countDown();
+        }
+        return sh;
+    }
 
-                @Override
-                public void onFailure(int errorCode) {
-                    sh.done.countDown();
-                }
-            });
+    /** Android 14+: captura só a janela do app, sem a nossa camada por cima. */
+    @android.annotation.TargetApi(34)
+    private Shot startWindowShot(int windowId) {
+        final Shot sh = new Shot();
+        try {
+            takeScreenshotOfWindow(windowId, shotExec, shotCallback(sh));
         } catch (Throwable t) {
             sh.done.countDown();
         }
@@ -420,6 +519,33 @@ public class EmojiService extends AccessibilityService {
         } catch (InterruptedException ignored) {
         }
         return sh.bmp;
+    }
+
+    private static boolean far(int a, int b) {
+        return Math.abs(Color.red(a) - Color.red(b)) + Math.abs(Color.green(a) - Color.green(b))
+                + Math.abs(Color.blue(a) - Color.blue(b)) > 80;
+    }
+
+    /** Há mesmo algo diferente do fundo (o emoji original) nesse retângulo da captura? */
+    private static boolean glyphVisible(Bitmap s, RectF r) {
+        int w = s.getWidth();
+        int h = s.getHeight();
+        if (r.right <= 1 || r.bottom <= 1 || r.left >= w - 1 || r.top >= h - 1) return false;
+        int bgT = modeColor(s, r, Math.round(r.top) + 1);
+        int bgB = modeColor(s, r, Math.round(r.bottom) - 2);
+        int diff = 0;
+        int total = 0;
+        for (int gy = 0; gy < 6; gy++) {
+            for (int gx = 0; gx < 6; gx++) {
+                int x = Math.round(r.left + r.width() * (0.12f + 0.76f * gx / 5f));
+                int y = Math.round(r.top + r.height() * (0.12f + 0.76f * gy / 5f));
+                if (x < 0 || y < 0 || x >= w || y >= h) continue;
+                total++;
+                int c = s.getPixel(x, y);
+                if (far(c, bgT) && far(c, bgB)) diff++;
+            }
+        }
+        return total > 0 && diff >= 3;
     }
 
     private static boolean close(int a, int b) {
