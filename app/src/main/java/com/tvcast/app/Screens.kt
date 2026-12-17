@@ -177,7 +177,7 @@ fun RemoteScreen(vm: TvViewModel) {
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ vm.toggleMute() }) { Icon(if (vm.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, "Mudo") }
-                Slider(vm.volume, { vm.volume = it }, Modifier.weight(1f), valueRange = 0f..100f, onValueChangeFinished = { vm.setVolume(vm.volume) })
+                Slider(vm.volume, { vm.volume = it }, Modifier.weight(1f), valueRange = 0f..100f, onValueChangeFinished = { vm.applyVolume(vm.volume) })
             }
         }
         if (d?.isRoku == true) {

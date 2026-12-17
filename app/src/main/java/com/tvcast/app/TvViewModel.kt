@@ -163,7 +163,7 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
     }
     fun seekTo(sec: Int) { val d = needTv() ?: return; go { Dlna.seek(d, sec) ; posSec = sec } }
     fun skip(delta: Int) = seekTo((posSec + delta).coerceIn(0, if (durSec > 0) durSec else Int.MAX_VALUE))
-    fun setVolume(v: Float) { volume = v; val d = selected ?: return; if (d.renderingControlUrl != null) go { Dlna.setVolume(d, v.toInt()) } }
+    fun applyVolume(v: Float) { volume = v; val d = selected ?: return; if (d.renderingControlUrl != null) go { Dlna.setVolume(d, v.toInt()) } }
     fun toggleMute() { val d = needTv() ?: return; go { if (d.renderingControlUrl != null) { Dlna.setMute(d, !muted); muted = !muted } else Roku.key(d, "VolumeMute") } }
     fun rokuKey(k: String) { val d = needTv() ?: return; if (!d.isRoku) { message = "O controle direcional só funciona em TVs Roku"; return }; go { Roku.key(d, k) } }
 
