@@ -25,13 +25,16 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: TvCast-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            tv/build/outputs/apk/debug/tv-debug.apk
       - name: Salvar APK na branch
         run: |
           mkdir -p apk
           cp app/build/outputs/apk/debug/app-debug.apk apk/TvCast.apk
+          cp tv/build/outputs/apk/debug/tv-debug.apk apk/TvCastTV.apk
           git config user.name "github-actions"
           git config user.email "actions@github.com"
-          git add -f apk/TvCast.apk
+          git add -f apk/TvCast.apk apk/TvCastTV.apk
           git commit -m "APK compilado" || true
           git push

@@ -72,7 +72,7 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
             var was = false
             while (isActive) {
                 val c = Receiver.connected
-                if (c && !was) { useBrowser = true; message = "TV conectada pelo navegador" }
+                if (c && !was) { useBrowser = true; message = "TV conectada" }
                 was = c; browserConnected = c
                 if (browserActive && Receiver.dur >= 0) {
                     posSec = Receiver.pos.toInt(); durSec = Receiver.dur.toInt().coerceAtLeast(0); paused = Receiver.paused
@@ -100,17 +100,37 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
                 Ssdp.discover(ctx, onFound = { d ->
                     viewModelScope.launch {
                         val i = devices.indexOfFirst { it.ip == d.ip }
-                        if (i >= 0) devices[i] = d else devices.add(d)
-                        if (selected?.ip == d.ip) selected = d
+                        val m = if (i >= 0) d.copy(tvApp = devices[i].tvApp) else d
+                        if (i >= 0) devices[i] = m else devices.add(m)
+                        if (selected?.ip == d.ip) selected = m
                         if (selected == null && store.lastDeviceIp() == d.ip) selected = d
                     }
                 })
             } catch (e: Exception) { message = "Falha ao procurar TVs: ${e.message}" }
             scanning = false
         }
+        viewModelScope.launch {
+            runCatching {
+                Tvapp.discover { d ->
+                    viewModelScope.launch {
+                        val i = devices.indexOfFirst { it.ip == d.ip }
+                        val m = if (i >= 0) devices[i].copy(tvApp = true, name = d.name) else d
+                        if (i >= 0) devices[i] = m else devices.add(m)
+                        if (!browserConnected) connectTvApp(m)
+                    }
+                }
+            }
+        }
+    }
+
+    fun connectTvApp(d: TvDevice) {
+        val ip = MediaServer.localIp() ?: run { message = "Sem Wi-Fi"; return }
+        useBrowser = true
+        go { Tvapp.connect(d.ip, MediaServer.tvUrl(ip)); message = "Conectando à ${d.name}…" }
     }
 
     fun select(d: TvDevice) {
+        if (d.tvApp) { connectTvApp(d); return }
         selected = d; store.setLastDeviceIp(d.ip); useBrowser = false; message = "Conectado a ${d.name}"
         startPolling()
     }

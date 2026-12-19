@@ -10,12 +10,14 @@ data class TvDevice(
     val renderingControlUrl: String? = null,
     val dialAppUrl: String? = null,       // DIAL Application-URL
     val isRoku: Boolean = false,
+    val tvApp: Boolean = false,
 ) {
     val supportsDlna get() = avTransportUrl != null
     val supportsDial get() = dialAppUrl != null
     val label: String
         get() = buildList {
             if (supportsDlna) add("DLNA")
+            if (tvApp) add("App TV Cast")
             if (supportsDial) add("YouTube")
             if (isRoku) add("Roku")
         }.joinToString(" • ")

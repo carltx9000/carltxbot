@@ -15,7 +15,7 @@ background:linear-gradient(135deg,#1a1033,#07131a);z-index:5}
 #cap{position:fixed;left:0;right:0;bottom:6vh;text-align:center;font-size:4vh;z-index:3;text-shadow:0 0 8px #000;display:none}
 </style></head><body>
 <div id="box"></div><div id="cap"></div>
-<div id="idle"><h1>TV Cast</h1><p id="msg">Conectado ao celular</p><p>Pressione OK para liberar o v&iacute;deo em tela cheia</p>
+<div id="idle"><h1>TV Cast</h1><p id="msg">Conectado ao celular</p><p id="hint">Pressione OK para liberar o v&iacute;deo em tela cheia</p>
 <button id="go">OK</button></div>
 <script>
 var since=-1,st={rot:0,fit:'contain',flip:1,speed:1,loop:false,vol:1,mute:false},kind='',yt=null;
@@ -62,6 +62,10 @@ go.onclick=function(){idle.style.display='none';var d=document.documentElement;
  var m=media();if(m)m.play();};
 document.addEventListener('keydown',function(e){if(e.keyCode==13&&idle.style.display!='none')go.onclick();});
 go.focus();layout();
+if(/TvCastTV/.test(navigator.userAgent)){go.style.display='none';document.getElementById('hint').style.display='none';document.getElementById('msg').textContent='TV conectada ao celular';}
+document.addEventListener('keydown',function(e){var m=media(),k=e.keyCode;if(!m)return;
+ if(k==179||(k==13&&idle.style.display=='none')){if(m.paused)m.play();else m.pause();}
+ else if(k==39||k==417){m.currentTime+=10;}else if(k==37||k==412){m.currentTime-=10;}});
 async function loop(){for(;;){try{var r=await fetch('/api/poll?since='+since);var j=await r.json();
  since=j.last;j.cmds.forEach(exec);}catch(e){await new Promise(function(r){setTimeout(r,1500)});}}}
 loop();setInterval(function(){rep(0);},1000);

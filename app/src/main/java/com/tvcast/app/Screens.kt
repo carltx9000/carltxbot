@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
+const val TV_APK_URL = "https://raw.githubusercontent.com/carltx9000/carltxbot/tv-cast/apk/TvCastTV.apk"
 private val Panel = Color(0xFF17172B)
 private val Panel2 = Color(0xFF1F1F3A)
 private val Accent = Color(0xFF9C7CFF)
@@ -71,7 +72,7 @@ fun TopHeader(vm: TvViewModel) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(8.dp).clip(CircleShape).background(if (ok) Good else Color(0xFF666680)))
                 Spacer(Modifier.width(6.dp))
-                Text(when { vm.browserActive -> "Navegador da TV conectado"; vm.selected != null -> vm.selected!!.name; else -> "Sem TV conectada" },
+                Text(when { vm.browserActive -> "TV conectada"; vm.selected != null -> vm.selected!!.name; else -> "Sem TV conectada" },
                     color = Muted, fontSize = 12.sp, maxLines = 1)
             }
         }
@@ -122,11 +123,26 @@ private fun ConnectCard(vm: TvViewModel) {
         if (vm.browserConnected) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.CheckCircle, null, tint = Good); Spacer(Modifier.width(8.dp))
-                Text("TV conectada pelo navegador. Tela cheia, rotação e controle completos.")
+                Text("TV conectada. Tela cheia, rotação e controle completos.")
             }
         } else {
-            Text("Funciona em qualquer TV com navegador, inclusive modelos antigos e Fire TV:", color = Muted, fontSize = 13.sp)
-            Text("1. Abra o navegador da TV (Silk, Chrome, Internet…)\n2. Digite o endereço abaixo\n3. Aperte OK na TV", fontSize = 14.sp)
+            val app = vm.devices.firstOrNull { it.tvApp }
+            if (app != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Tv, null, tint = Cyan); Spacer(Modifier.width(8.dp))
+                    Text("${app.name} encontrada", Modifier.weight(1f))
+                    Button({ vm.connectTvApp(app) }) { Text("Conectar") }
+                }
+            } else {
+                Text("Instale o app TV Cast na TV (uma vez só):", color = Muted, fontSize = 13.sp)
+                Text("1. Na Fire TV, instale o app Downloader e permita instalar apps desconhecidos\n" +
+                    "2. No Downloader, digite o endereço abaixo e instale\n3. Abra o TV Cast na TV. O celular conecta sozinho.", fontSize = 14.sp)
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0xFF0D0D1C)).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(TV_APK_URL.removePrefix("https://"), Modifier.weight(1f), color = Cyan, fontSize = 12.sp)
+                    IconButton({ vm.copy(TV_APK_URL, "Endereço do app") }) { Icon(Icons.Default.ContentCopy, "Copiar endereço do app") }
+                }
+                Text("Se a TV tiver navegador, é só abrir este endereço nela:", color = Muted, fontSize = 12.sp)
+            }
         }
         val addr = vm.tvAddress
         if (addr != null) {
