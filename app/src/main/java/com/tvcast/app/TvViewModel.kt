@@ -301,10 +301,10 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun rotate(delta: Int) { if (browserOnly()) { rotation = ((rotation + delta) % 360 + 360) % 360; Receiver.send("rot", "deg" to rotation) } }
-    fun setRotation(deg: Int) { if (browserOnly()) { rotation = deg; Receiver.send("rot", "deg" to deg) } }
+    fun changeRotation(deg: Int) { if (browserOnly()) { rotation = deg; Receiver.send("rot", "deg" to deg) } }
     fun flip() { if (browserOnly()) { flipped = !flipped; Receiver.send("flip") } }
-    fun setFit(f: Fit) { if (browserOnly()) { fit = f; Receiver.send("fit", "v" to f.css) } }
-    fun setSpeed(s: Float) { if (browserOnly()) { speed = s; Receiver.send("speed", "v" to s.toDouble()) } }
+    fun changeFit(f: Fit) { if (browserOnly()) { fit = f; Receiver.send("fit", "v" to f.css) } }
+    fun changeSpeed(s: Float) { if (browserOnly()) { speed = s; Receiver.send("speed", "v" to s.toDouble()) } }
     fun toggleLoop() { if (browserOnly()) { loop = !loop; Receiver.send("loop", "v" to loop) } }
 
     fun sleepTimer(min: Int) {
@@ -334,7 +334,7 @@ class TvViewModel(app: Application) : AndroidViewModel(app) {
             "Select" -> togglePlay()
             "Back" -> stop()
             "Home" -> { if (browserActive) Receiver.send("stop"); nowPlaying = null }
-            "Menu" -> if (browserOnly()) setFit(Fit.entries[(fit.ordinal + 1) % Fit.entries.size])
+            "Menu" -> if (browserOnly()) changeFit(Fit.entries[(fit.ordinal + 1) % Fit.entries.size])
             "Rev" -> skip(-30)
             "Fwd" -> skip(+30)
             "Mute" -> toggleMute()

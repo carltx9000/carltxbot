@@ -202,7 +202,7 @@ private fun RemoteCard(vm: TvViewModel) {
                     IconButton({ k("VolDown") }, Modifier.size(58.dp)) { Icon(Icons.Default.Remove, "Volume -") }
                 }
                 RBtn(if (vm.fit == Fit.COVER) Icons.Default.FullscreenExit else Icons.Default.Fullscreen, "Tela cheia") {
-                    vm.setFit(if (vm.fit == Fit.COVER) Fit.CONTAIN else Fit.COVER)
+                    vm.changeFit(if (vm.fit == Fit.COVER) Fit.CONTAIN else Fit.COVER)
                 }
             }
         }
@@ -215,18 +215,18 @@ private fun RemoteCard(vm: TvViewModel) {
 private fun DisplayCard(vm: TvViewModel) {
     Section("Imagem na TV", Icons.Default.AspectRatio) {
         Text("Modo de exibição", color = Muted, fontSize = 12.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Fit.entries.forEach { Chip(it.label, vm.fit == it) { vm.setFit(it) } } }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Fit.entries.forEach { Chip(it.label, vm.fit == it) { vm.changeFit(it) } } }
         Text("Rotação", color = Muted, fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             FilledTonalIconButton({ vm.rotate(-90) }) { Icon(Icons.Default.RotateLeft, "Girar à esquerda") }
             FilledTonalIconButton({ vm.rotate(90) }) { Icon(Icons.Default.RotateRight, "Girar à direita") }
-            Chip("180°", vm.rotation == 180) { vm.setRotation(if (vm.rotation == 180) 0 else 180) }
+            Chip("180°", vm.rotation == 180) { vm.changeRotation(if (vm.rotation == 180) 0 else 180) }
             Chip("Espelhar", vm.flipped) { vm.flip() }
-            Chip("${vm.rotation}°", false) { vm.setRotation(0) }
+            Chip("${vm.rotation}°", false) { vm.changeRotation(0) }
         }
         Text("Velocidade", color = Muted, fontSize = 12.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(0.5f, 1f, 1.5f, 2f).forEach { Chip("${it}x".replace(".0x", "x"), vm.speed == it) { vm.setSpeed(it) } }
+            listOf(0.5f, 1f, 1.5f, 2f).forEach { Chip("${it}x".replace(".0x", "x"), vm.speed == it) { vm.changeSpeed(it) } }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Chip("Repetir", vm.loop) { vm.toggleLoop() }
