@@ -17,6 +17,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.background
 
 class MainActivity : ComponentActivity() {
     private val vm: TvViewModel by viewModels()
@@ -41,7 +43,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppRoot(vm: TvViewModel) {
     var tab by remember { mutableIntStateOf(0) }
@@ -50,7 +51,6 @@ fun AppRoot(vm: TvViewModel) {
 
     LaunchedEffect(vm.message) { vm.message?.let { snack.showSnackbar(it); vm.message = null } }
 
-    // Permissões / projeção de tela
     val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     val projLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == android.app.Activity.RESULT_OK && r.data != null) {
@@ -60,6 +60,7 @@ fun AppRoot(vm: TvViewModel) {
                 .putExtra(MirrorService.EXTRA_DATA, r.data)
                 .putExtra(MirrorService.EXTRA_QUALITY, 60))
             vm.mirroring = true
+            vm.showMirrorOnTv()
         } else vm.message = "Permissão de captura negada"
     }
     val startMirror = {
@@ -67,43 +68,32 @@ fun AppRoot(vm: TvViewModel) {
         val mpm = ctx.getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projLauncher.launch(mpm.createScreenCaptureIntent())
     }
-    val stopMirror = { MirrorService.stop(ctx); vm.mirroring = false }
+    val stopMirror = { MirrorService.stop(ctx); vm.mirrorStopped() }
 
     val tabs = listOf(
-        Triple("Início", Icons.Default.Tv, 0), Triple("Mídia", Icons.Default.VideoLibrary, 1),
-        Triple("Espelhar", Icons.Default.ScreenShare, 2), Triple("Controle", Icons.Default.Gamepad, 3),
-        Triple("Salvos", Icons.Default.Star, 4),
+        "TV" to Icons.Default.Tv, "Mídia" to Icons.Default.VideoLibrary,
+        "Espelhar" to Icons.Default.ScreenShare, "Salvos" to Icons.Default.Star,
     )
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
+        modifier = Modifier.background(Brush.verticalGradient(listOf(Color(0xFF0E0B22), Color(0xFF07080F)))),
         snackbarHost = { SnackbarHost(snack) },
-        topBar = {
-            TopAppBar(
-                title = { Column {
-                    Text("TV Cast", style = MaterialTheme.typography.titleLarge)
-                    Text(vm.selected?.let { "● ${it.name}" } ?: "Nenhuma TV conectada",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (vm.selected != null) MaterialTheme.colorScheme.secondary else Color.Gray)
-                } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                actions = { IconButton(onClick = { vm.scan() }) { Icon(Icons.Default.Refresh, "Procurar TVs") } },
-            )
-        },
+        topBar = { TopHeader(vm) },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                tabs.forEach { (label, icon, i) ->
+            NavigationBar(containerColor = Color(0xFF10101C)) {
+                tabs.forEachIndexed { i, (label, icon) ->
                     NavigationBarItem(selected = tab == i, onClick = { tab = i },
-                        icon = { Icon(icon, label) }, label = { Text(label, maxLines = 1) })
+                        icon = { Icon(icon, label) }, label = { Text(label, maxLines = 1) },
+                        colors = NavigationBarItemDefaults.colors(indicatorColor = Color(0xFF2A2250)))
                 }
             }
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when (tab) {
-                0 -> HomeScreen(vm)
+                0 -> TvScreen(vm)
                 1 -> MediaScreen(vm)
                 2 -> MirrorScreen(vm, startMirror, stopMirror)
-                3 -> RemoteScreen(vm)
                 else -> SavedScreen(vm)
             }
         }

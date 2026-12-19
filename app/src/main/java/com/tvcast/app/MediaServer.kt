@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicLong
  * necessário para avançar/voltar) e a tela espelhada em MJPEG (/mirror).
  */
 object MediaServer {
-    const val PORT = 8765
+    @Volatile var PORT = 8080
     private var server: ServerSocket? = null
     private val pool = Executors.newCachedThreadPool()
     private val items = ConcurrentHashMap<String, Pair<Uri, String>>()
@@ -29,13 +29,20 @@ object MediaServer {
     fun start(ctx: Context) {
         appCtx = ctx.applicationContext
         if (server?.isClosed == false) return
-        val s = ServerSocket()
-        s.reuseAddress = true
-        s.bind(InetSocketAddress(PORT))
-        server = s
+        var s: ServerSocket? = null
+        for (p in intArrayOf(8080, 8081, 8765, 8888, 0)) {
+            try {
+                val t = ServerSocket()
+                t.reuseAddress = true
+                t.bind(InetSocketAddress(p))
+                s = t; PORT = t.localPort; break
+            } catch (_: Exception) { }
+        }
+        val sock = s ?: return
+        server = sock
         Thread {
-            while (!s.isClosed) {
-                val c = try { s.accept() } catch (_: Exception) { break }
+            while (!sock.isClosed) {
+                val c = try { sock.accept() } catch (_: Exception) { break }
                 pool.execute { runCatching { handle(c) }; runCatching { c.close() } }
             }
         }.apply { isDaemon = true; start() }
@@ -49,6 +56,7 @@ object MediaServer {
 
     fun urlFor(ip: String, token: String) = "http://$ip:$PORT/m/$token"
     fun mirrorUrl(ip: String) = "http://$ip:$PORT/mirror"
+    fun tvUrl(ip: String) = "http://$ip:$PORT"
 
     fun localIp(): String? {
         // prefere interface Wi-Fi (wlan*) ou ponto de acesso (ap*)
@@ -66,19 +74,32 @@ object MediaServer {
         val parts = first.split(" ")
         if (parts.size < 2) return
         val method = parts[0]; val path = parts[1].substringBefore('?')
+        val query = parts[1].substringAfter('?', "").split('&').filter { it.contains('=') }
+            .associate { it.substringBefore('=') to java.net.URLDecoder.decode(it.substringAfter('='), "UTF-8") }
+        var ua = ""
         var range: String? = null
         while (true) {
             val l = input.readLine() ?: break
             if (l.isEmpty()) break
             if (l.startsWith("Range:", true)) range = l.substringAfter(':').trim()
+            if (l.startsWith("User-Agent:", true)) ua = l.substringAfter(':').trim()
         }
         val out = BufferedOutputStream(sock.getOutputStream(), 64 * 1024)
         when {
             path.startsWith("/m/") -> serveFile(out, method, path.removePrefix("/m/"), range)
+            path == "/" || path == "/tv" -> serveText(out, RECEIVER_HTML, "text/html; charset=utf-8")
+            path == "/api/poll" -> serveText(out, Receiver.poll(query["since"]?.toLongOrNull() ?: -1L, ua), "application/json")
+            path == "/api/state" -> { Receiver.state(query); serveText(out, "ok", "text/plain") }
             path == "/mirror" -> serveHtml(out)
             path == "/mirror.mjpg" -> serveMjpeg(out)
             else -> { out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".toByteArray()); out.flush() }
         }
+    }
+
+    private fun serveText(out: OutputStream, body: String, type: String) {
+        val b = body.toByteArray()
+        out.write("HTTP/1.1 200 OK\r\nContent-Type: $type\r\nCache-Control: no-store\r\nContent-Length: ${b.size}\r\nConnection: close\r\n\r\n".toByteArray())
+        out.write(b); out.flush()
     }
 
     private fun serveHtml(out: OutputStream) {
